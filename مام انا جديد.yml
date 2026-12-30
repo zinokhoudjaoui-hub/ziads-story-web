@@ -1,0 +1,45 @@
+name: Build and publish web game
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      V: 4.5.1
+    steps:
+      - uses: actions/checkout@v6
+      - name: Unpack project and get Godot
+        run: |
+          mkdir game && unzip -q ./*.zip -d game
+          R=https://github.com/godotengine/godot/releases/download/$V-stable
+          wget -q $R/Godot_v$V-stable_linux.x86_64.zip $R/Godot_v$V-stable_export_templates.tpz
+          unzip -q Godot_v$V-stable_linux.x86_64.zip && mv Godot_v$V-stable_linux.x86_64 godot
+          T=~/.local/share/godot/export_templates/$V.stable
+          mkdir -p $T && unzip -q -j Godot_v$V-stable_export_templates.tpz 'templates/web_nothreads_*' templates/version.txt -d $T
+      - name: Test both missions
+        run: |
+          cd game
+          ../godot --headless --import
+          timeout 180 ../godot --headless --fixed-fps 60 --quit-after 900 -- --smoke 2>&1 | tee log.txt
+          if grep -E "SCRIPT ERROR|Parse Error" log.txt; then exit 1; fi
+          grep -q "SMOKE OK" log.txt
+      - name: Export web version
+        run: |
+          cd game && mkdir -p build/web
+          ../godot --headless --export-release Web build/web/index.html
+          test -f build/web/index.pck && test -f build/web/index.wasm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ziads-story-web
+          path: game/build/web
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: game/build/web
+      - id: deploy
+        uses: actions/deploy-pages@v5
